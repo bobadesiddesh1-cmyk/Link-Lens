@@ -367,6 +367,9 @@
       // Crawl hygiene (needs a crawl): skip noindex pages and pages that
       // canonicalise elsewhere — never recommend linking to either.
       if (t.noindex || t.canonicalTo) continue;
+      // A suggestion the user turned down on THIS page never comes back.
+      if (opts.decisions && ns.decisions &&
+          ns.decisions.isRejected(opts.decisions, pageUrl, t.url)) continue;
       var groupKey = t.phrase || t.siteKey;
       var g = groups.get(groupKey);
       if (!g) { g = { linkedUrl: null, rep: null }; groups.set(groupKey, g); }

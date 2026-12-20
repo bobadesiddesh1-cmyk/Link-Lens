@@ -12,7 +12,20 @@
   'use strict';
   if (ns.highlighter) return; // idempotent re-injection guard
 
-  var HIGHLIGHT_GREEN = '#22C55E';
+  /**
+   * The highlight sits on the USER'S page, not on one of our surfaces,
+   * so it is the one piece of colour that has to survive any
+   * background. Cyan is the brand accent; green reads more clearly on
+   * busy pages. Both ship, and the choice is the user's — stored as
+   * `ll_highlight` and read at apply time.
+   */
+  var palette = (ns.theme && ns.theme.HIGHLIGHT.cyan) || {
+    fill: 'rgba(79, 227, 242, 0.24)', rule: '#1c4fd6', focus: 'rgba(79, 227, 242, 0.46)'
+  };
+
+  function setPalette(name) {
+    if (ns.theme && ns.theme.HIGHLIGHT[name]) palette = ns.theme.HIGHLIGHT[name];
+  }
 
   // registry: [{ parent, originalNode, insertedNodes: [Node] }]
   var registry = [];
@@ -25,8 +38,8 @@
     span.setAttribute('data-ll-id', String(id));
     span.textContent = text;
     span.style.cssText = [
-      'background-color: rgba(34, 197, 94, 0.2)',   // #22C55E @ 20%
-      'text-decoration: underline solid ' + HIGHLIGHT_GREEN + ' 2px',
+      'background-color: ' + palette.fill,
+      'text-decoration: underline solid ' + palette.rule + ' 2px',
       'text-underline-offset: 2px',
       'border-radius: 2px',
       'cursor: pointer',
@@ -140,6 +153,32 @@
     clickHandler = null;
   }
 
+  /**
+   * Take one suggestion's highlight off the page, restoring the exact
+   * text that was there, and leave every other highlight alone. Used
+   * when the user rejects a suggestion: the page should stop showing it
+   * immediately rather than waiting for the next scan.
+   */
+  function removeSuggestion(id) {
+    var wanted = String(id);
+    var removed = 0;
+    registry.forEach(function (entry) {
+      entry.insertedNodes.forEach(function (node, i) {
+        if (node.nodeType !== 1 || node.getAttribute('data-ll-id') !== wanted) return;
+        // Swap the span for the plain text it wraps. Neighbouring
+        // highlights in the same text node are untouched, and the
+        // registry keeps pointing at live nodes so Clear can still
+        // restore the original text node byte for byte.
+        var text = node.ownerDocument.createTextNode(node.textContent);
+        if (node.parentNode) node.parentNode.replaceChild(text, node);
+        entry.insertedNodes[i] = text;
+        removed++;
+      });
+    });
+    spansById.delete(id);
+    return removed > 0;
+  }
+
   /** Scroll a suggestion's highlight into view and pulse it. */
   function focusSuggestion(id) {
     var span = spansById.get(id);
@@ -149,10 +188,10 @@
     var on = false;
     var timer = setInterval(function () {
       on = !on;
-      span.style.backgroundColor = on ? 'rgba(34, 197, 94, 0.55)' : 'rgba(34, 197, 94, 0.2)';
+      span.style.backgroundColor = on ? palette.focus : palette.fill;
       if (++pulses >= 6) {
         clearInterval(timer);
-        span.style.backgroundColor = 'rgba(34, 197, 94, 0.2)';
+        span.style.backgroundColor = palette.fill;
       }
     }, 250);
     return true;
@@ -163,6 +202,8 @@
   function isActive() { return registry.length > 0; }
 
   ns.highlighter = {
+    setPalette: setPalette,
+    removeSuggestion: removeSuggestion,
     apply: apply,
     clear: clear,
     focusSuggestion: focusSuggestion,

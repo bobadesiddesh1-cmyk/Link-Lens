@@ -2,10 +2,15 @@
 """Link Lens icon generator (build-author tool, not used at runtime).
 
 Brand mark: two interlocked chain links on a diagonal — the back link in
-the Deep Ocean teal→cyan gradient, the front link in the Sunset
-coral→amber gradient — on a TRANSPARENT background (no generic rounded
-square). Where the front link crosses the back one, the back link is cut
-with a small gap, the standard flat "link" weave.
+the brand's electric blue, the front link in its cyan — on a TRANSPARENT
+background (no generic rounded square). Where the front link crosses the
+back one, the back link is cut with a small gap, the standard flat "link"
+weave.
+
+The two links are deliberately far apart in value, not just in hue: the
+mark sits on a browser toolbar that may be light or dark, so the deep
+blue anchors it against white and the cyan carries it against black.
+Palette matches buildwithsiddesh.com (see shared/theme.js).
 
 Pure Python stdlib (zlib + struct PNG writer), SDF-based anti-aliasing.
 Run from the icons/ directory:  python3 make_icons.py
@@ -14,10 +19,10 @@ import math
 import struct
 import zlib
 
-TEAL_A = (10, 122, 112)     # deep teal
-TEAL_B = (34, 211, 238)     # cyan  #22D3EE
-CORAL_A = (234, 88, 12)     # deep coral #EA580C
-CORAL_B = (251, 191, 36)    # amber #FBBF24
+TEAL_A = (16, 48, 122)      # deep navy-blue #10307a  (--pop)
+TEAL_B = (28, 79, 214)      # electric blue  #1c4fd6  (--act, light)
+CORAL_A = (79, 227, 242)    # cyan           #4fe3f2  (--act, dark)
+CORAL_B = (223, 233, 255)   # pale blue ink  #dfe9ff  (--ln)
 
 
 def png_bytes(size, pixels):

@@ -15,6 +15,8 @@ var CONTENT_FILES = [
   'shared/textstats.js',
   'shared/gsc.js',
   'shared/intel.js',
+  'shared/theme.js',
+  'shared/decisions.js',
   'shared/storage.js',
   'shared/csv.js',
   'content/sitemap.js',
@@ -817,6 +819,8 @@ function loadIntelReports() {
       ? 'Excluded as link targets: ' + hyg.join(' · ')
       : '';
 
+    renderDebt(res);
+    renderImplemented(res);
     renderGscReports(res);
     var box = $('intel-list');
     box.innerHTML = '';
@@ -911,6 +915,77 @@ function startPlan() {
 }
 
 function downloadPlanCsv() { downloadRunCsv('plan'); }
+
+/**
+ * Link debt: one number for how much internal-linking work the site
+ * still owes. Lower is better, so the trend arrow points down when the
+ * work is going well.
+ */
+function renderDebt(res) {
+  var d = res.debt;
+  if (!d) { hide($('debt-block')); return; }
+  $('debt-score').textContent = d.score;
+  $('debt-bar').style.width = Math.max(2, d.score) + '%';
+
+  var history = res.debtHistory || [];
+  var prev = null;
+  for (var i = history.length - 2; i >= 0; i--) {
+    if (history[i].score !== d.score) { prev = history[i]; break; }
+  }
+  var deltaEl = $('debt-delta');
+  deltaEl.className = 'delta';
+  if (prev) {
+    var diff = d.score - prev.score;
+    deltaEl.classList.add(diff < 0 ? 'down' : 'up');
+    deltaEl.textContent = (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff) +
+      ' since ' + new Date(prev.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  } else {
+    deltaEl.textContent = 'First reading · ' + d.basis.pages + ' pages';
+  }
+
+  var parts = $('debt-parts');
+  parts.innerHTML = '';
+  d.parts.filter(function (p) { return p.points > 0; }).forEach(function (p) {
+    var el = document.createElement('span');
+    el.innerHTML = '<b>' + p.ratio + '%</b> ' + p.label;
+    el.title = p.label + ' contributes ' + p.points + ' of ' + p.weight + ' points';
+    parts.appendChild(el);
+  });
+  show($('debt-block'));
+}
+
+/** Did the links the user marked applied actually go live? */
+function renderImplemented(res) {
+  var v = res.verified;
+  if (!v || (v.applied === 0 && v.rejected === 0)) { hide($('impl-block')); return; }
+  var dot = $('impl-dot');
+  dot.className = 'dot' + (v.missing > 0 ? ' stale' : (v.live > 0 ? ' fresh' : ''));
+  $('impl-text').textContent = v.live + ' of ' + v.applied + ' confirmed live';
+  $('impl-sub').textContent =
+    (v.missing ? v.missing + ' not found on the page · ' : '') +
+    (v.unchecked ? v.unchecked + ' on pages this crawl did not reach · ' : '') +
+    v.rejected + ' rejected and suppressed';
+
+  var box = $('impl-list');
+  box.innerHTML = '';
+  v.rows.slice(0, 40).forEach(function (r) {
+    var row = document.createElement('div');
+    row.className = 'bl-row';
+    var st = document.createElement('span');
+    st.className = 'bl-status ' + (r.live === true ? 'ok' : (r.live === false ? 'fail' : 'pending'));
+    st.textContent = r.live === true ? '✓' : (r.live === false ? '✕' : '◌');
+    var u = document.createElement('span');
+    u.className = 'bl-url';
+    u.textContent = (r.anchor || r.keyword || 'link') + ' → ' + String(r.target).replace(origin, '');
+    var m = document.createElement('span');
+    m.className = 'bl-meta';
+    m.textContent = r.live === true ? 'live' : (r.live === false ? 'missing' : 'unchecked');
+    row.appendChild(st); row.appendChild(u); row.appendChild(m);
+    box.appendChild(row);
+  });
+  box.classList.toggle('hidden', v.rows.length === 0);
+  show($('impl-block'));
+}
 
 /** Quick wins + real cannibalization — only meaningful with GSC connected. */
 function renderGscReports(res) {

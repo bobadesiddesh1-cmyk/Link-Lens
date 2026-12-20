@@ -72,7 +72,32 @@
     var s = lastScan && lastScan.suggestions[id];
     if (!s) return;
     var span = ns.highlighter.getSpan(id);
-    if (span) ns.card.show(s, span);
+    if (!span) return;
+    var decision = ns.decisions.decisionFor(lastDecisions, location.href, s.url);
+    ns.card.show(s, span, decision);
+  }
+
+  /**
+   * Persist what the user decided about one suggestion. A rejection
+   * also clears the highlight straight away: leaving it on the page
+   * after the user has said no reads as the tool ignoring them.
+   */
+  function onDecision(decision, suggestion) {
+    ns.decisions.record(ORIGIN, {
+      decision: decision,
+      sourceUrl: location.href,
+      targetUrl: suggestion.url,
+      anchor: suggestion.anchorText,
+      keyword: suggestion.keyword
+    }).then(function () {
+      return ns.decisions.load(ORIGIN);
+    }).then(function (records) {
+      lastDecisions = records;
+      if (decision === 'rejected' && lastScan) {
+        var idx = lastScan.suggestions.indexOf(suggestion);
+        if (idx !== -1) ns.highlighter.removeSuggestion(idx);
+      }
+    });
   }
 
   function renderPanel() {
@@ -129,7 +154,8 @@
    * link counts. Returns null when no crawl exists — everything still
    * works, just on slug phrases alone.
    */
-  var lastGsc = null; // Search Console model for this origin, if connected
+  var lastGsc = null;       // Search Console model for this origin, if connected
+  var lastDecisions = null; // what the user has applied or rejected here
 
   function getGsc() {
     return new Promise(function (resolve) {
@@ -141,14 +167,49 @@
     }).catch(function () { return null; });
   }
 
+  /**
+   * Keep a short history of the link debt score so the panel can show a
+   * direction, not just a number. A new point is only kept when the
+   * score actually moved or a day has passed — otherwise reopening the
+   * tab five times a day would bury the trend in duplicates.
+   */
+  function recordDebt(debt) {
+    if (!debt) return Promise.resolve([]);
+    var key = 'll_debt:' + ORIGIN;
+    return new Promise(function (resolve) {
+      chrome.storage.local.get(key, function (obj) {
+        void chrome.runtime.lastError;
+        var history = (obj && obj[key]) || [];
+        var last = history[history.length - 1];
+        var aDay = 20 * 60 * 60 * 1000;
+        if (!last || last.score !== debt.score || (Date.now() - last.at) > aDay) {
+          history = history.concat([{ at: Date.now(), score: debt.score, pages: debt.basis.pages }]);
+          if (history.length > 30) history = history.slice(-30);
+          var write = {};
+          write[key] = history;
+          chrome.storage.local.set(write, function () {
+            void chrome.runtime.lastError; // a full disk must not break the report
+            resolve(history);
+          });
+          return;
+        }
+        resolve(history);
+      });
+    });
+  }
+
   function getModel(index) {
-    return Promise.all([ns.storage.getCrawl(ORIGIN), getGsc()]).then(function (parts) {
+    return Promise.all([
+      ns.storage.getCrawl(ORIGIN), getGsc(), ns.decisions.load(ORIGIN)
+    ]).then(function (parts) {
       var model = ns.intel.buildModel(parts[0]);
       lastGsc = parts[1];
+      lastDecisions = parts[2];
       ns.intel.enrich(index.targets, model, lastGsc);
       return model;
     }).catch(function () {
       lastGsc = null;
+      lastDecisions = null;
       ns.intel.enrich(index.targets, null, null);
       return null;
     });
@@ -172,7 +233,8 @@
         doc: document,
         pageUrl: location.href,
         targets: index.targets,
-        model: model
+        model: model,
+        decisions: lastDecisions
       });
       var elapsed = Math.round(performance.now() - t0);
 
@@ -191,6 +253,7 @@
         }
       };
 
+      ns.card.setDecisionHandler(onDecision);
       ns.highlighter.apply(result.suggestions, result.words, onHighlightClick);
       renderPanel();
 
@@ -696,8 +759,17 @@
             // come straight from real positions.
             var noindexed = targets.filter(function (t) { return t.noindex; }).length;
             var canonicalised = targets.filter(function (t) { return t.canonicalTo; }).length;
+            var debt = ns.intel.debtScore(model, targets, lastGsc);
+            // Check the links the user said they added: did they go live?
+            // verify() stamps each record, so write the results back.
+            var verified = ns.decisions.verify(lastDecisions, model);
+            if (lastDecisions) ns.decisions.save(ORIGIN, lastDecisions);
+            recordDebt(debt).then(function (history) {
             sendResponse({
               ok: true,
+              debt: debt,
+              debtHistory: history,
+              verified: verified,
               coverage: model.coverage,
               orphans: ns.intel.orphanPages(model, targets),
               underLinked: under,
@@ -711,6 +783,7 @@
               hasAuthority: !!auth,
               hasDepth: !!depths,
               hasGsc: !!lastGsc
+            });
             });
           });
         }).catch(function (err) {

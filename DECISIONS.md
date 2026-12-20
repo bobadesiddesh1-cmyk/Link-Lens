@@ -142,6 +142,53 @@ replaces inference with evidence: what the page actually ranks for.
   connection the tool behaves exactly as 2.3.0 did, and the new CSV columns are
   simply blank.
 
+## Brand, link debt, proof of work (2.6.0)
+
+- **One token source.** Colour was hard-coded in four files, so a rebrand
+  touched every surface and they drifted. `shared/theme.js` now owns the
+  palette, type and geometry; the side panel imports the same values as plain
+  CSS. Tokens are prefixed `--ll-` because `all: initial` does NOT reset custom
+  properties: an unprefixed `--bg` on the host page would repaint our UI
+  through the shadow boundary.
+- **Fonts ship with the extension.** Archivo, DM Sans and IBM Plex Mono are
+  bundled as latin woff2 subsets (76 KB total) rather than linked from Google.
+  Linking them would make "nothing leaves your browser" untrue on every scan.
+  `@font-face` inside a shadow root is ignored by Chrome, so the in-page panel
+  and card register their faces on the host document through the FontFace API
+  instead; every fallback stack still reads if that is refused.
+- **Dark is the default, the OS still wins.** The site is dark-first, so bare
+  `:root` carries the dark palette, but a viewer whose OS asks for light gets
+  light. An extension that ignored the OS preference would be the only dark
+  panel in a light browser.
+- **The highlight colour is the user's call.** It is the one piece of colour
+  that lands on someone else's page, where cyan can lose against a busy
+  background. Both cyan and green are first-class in `theme.HIGHLIGHT` rather
+  than one being a fallback hack.
+- **`unlimitedStorage` was missing.** `chrome.storage.local` caps at 10 MB
+  without it. A full crawl, Search Console data and a site plan for one large
+  site plausibly exceed that, and the keys are per origin, so an agency hits it
+  sooner. Two of five writes also had no error handling, so it would have
+  failed quietly.
+- **Link debt is one number, and it falls.** Orphans (30), starved earners
+  (25), buried pages (20), anchor repeats (15) and split queries (10). The
+  weights say what costs traffic: an orphan earns nothing, so it leads; a page
+  that already ranks but is starved of links is the cheapest win. Lower is
+  better so the number drops as the work gets done, which is the only direction
+  that motivates anyone. History is kept per origin and a point is only added
+  when the score moves or a day passes, so reopening the tab does not bury the
+  trend in duplicates.
+- **Decisions close the loop.** Rejecting a suggestion suppresses that
+  source→target pair forever; applying one is checked against the next crawl's
+  link graph. A page the crawl did not reach reports `null`, not "missing" —
+  claiming a link vanished when we simply did not look is worse than saying
+  nothing. Pair identity runs through `siteKey`, so www, scheme, query and
+  trailing-slash variants are the same pair.
+- **Rejecting unwraps one highlight, it does not rebuild the text node.** A
+  registry entry covers one text node that may hold several suggestions, so
+  restoring the whole node would wipe its neighbours. The span is replaced by
+  its own text and the registry entry is repointed, which keeps Clear
+  byte-exact.
+
 ## Crawl hygiene, Ahrefs export, Search Console reports (2.5.0)
 
 - **A noindex page is never a link target.** The crawler now reads

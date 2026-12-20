@@ -8,11 +8,12 @@
 </head>
 <body>
   <header class="brand">
-    <div class="logo"><img src="../icons/icon48.png" alt="" width="30" height="30"></div>
+    <div class="logo"><img src="../icons/icon48.png" alt="" width="24" height="24"></div>
     <div>
       <h1>Link Lens</h1>
-      <p class="tagline">Internal linking opportunity finder</p>
+      <p class="tagline">Internal linking</p>
     </div>
+    <span class="id-tag">A-18</span>
   </header>
 
   <nav class="tabs" role="tablist">
@@ -120,6 +121,19 @@
       Scans then rank opportunities by a 0–100 score instead of guessing from URLs.
       The crawl runs in the background — you can close this panel or browse elsewhere.</p>
 
+    <div id="debt-block" class="hidden">
+      <p class="report-head">Link debt</p>
+      <div class="status-card">
+        <div class="gauge">
+          <div class="big" id="debt-score">—</div>
+          <div class="cap">Link debt score</div>
+          <div class="bar"><i id="debt-bar" style="width:0%"></i></div>
+          <div class="delta" id="debt-delta"></div>
+          <div class="debt-parts" id="debt-parts"></div>
+        </div>
+      </div>
+    </div>
+
     <div id="gsc-card" class="status-card">
       <div class="status-row"><span class="dot" id="gsc-dot"></span>
         <span id="gsc-text">Search Console not connected</span></div>
@@ -186,6 +200,16 @@
       <button id="btn-anchor-csv" class="ghost">⬇ Anchor diversity CSV</button>
       <button id="btn-cannibal-csv" class="ghost hidden">⬇ Cannibalization CSV</button>
       <button id="btn-crawl-clear" class="ghost">Delete crawl data</button>
+
+      <div id="impl-block" class="hidden">
+        <p class="report-head">Work you marked applied</p>
+        <div class="status-card">
+          <div class="status-row"><span class="dot" id="impl-dot"></span>
+            <span id="impl-text">No links marked applied yet</span></div>
+          <div class="status-sub" id="impl-sub">Click a highlight on any page and press Applied once you have added the link. The next crawl checks whether it went live.</div>
+        </div>
+        <div id="impl-list" class="bulk-list hidden"></div>
+      </div>
 
       <div id="gsc-reports" class="hidden">
         <div class="report-head">From Search Console</div>

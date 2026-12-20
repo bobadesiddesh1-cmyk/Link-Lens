@@ -334,6 +334,120 @@
     return rows.slice(0, limit || 100);
   }
 
+  /* ------------------------------------------------------------------ *
+   * Link debt
+   * ------------------------------------------------------------------ */
+
+  var DEBT_WEIGHTS = [
+    { key: 'orphans', label: 'orphans', weight: 30 },
+    { key: 'starved', label: 'starved earners', weight: 25 },
+    { key: 'buried', label: 'buried', weight: 20 },
+    { key: 'anchors', label: 'anchor repeats', weight: 15 },
+    { key: 'splits', label: 'split queries', weight: 10 }
+  ];
+
+  /**
+   * ONE number for how much internal-linking work a site still owes:
+   * 0 is clean, 100 is untouched. Lower is better, so the number falls
+   * as the work gets done — which is the point. Every input is
+   * something the tool already measures; this only weighs them.
+   *
+   * The weights say what actually costs traffic. An orphan earns
+   * nothing at all, so it leads. A page that already ranks but is
+   * starved of links is the cheapest win, so it comes next. Anchor
+   * repetition and split queries are real but slower-acting.
+   *
+   * Returns { score, parts[], basis } or null without a crawl.
+   */
+  function debtScore(model, targets, gsc) {
+    if (!model || !targets || targets.length === 0) return null;
+
+    var crawled = targets.filter(function (t) {
+      return model.pages[t.siteKey] && linkable(t);
+    });
+    if (crawled.length === 0) return null;
+
+    var ratios = {};
+
+    /* 1. Orphans — crawled, linkable, nothing points at them. */
+    var orphans = crawled.filter(function (t) { return (model.inbound[t.siteKey] || 0) === 0; });
+    ratios.orphans = orphans.length / crawled.length;
+
+    /* 2. Starved earners — pages with real search demand sitting below
+       the median inbound count. Without Search Console we cannot tell
+       which pages earn, so every page counts as a candidate. */
+    var med = medianInbound(model, crawled);
+    var earners = crawled, starvedLabel = 'under-linked';
+    if (gsc && ns.gsc) {
+      earners = crawled.filter(function (t) {
+        var g = ns.gsc.forPage(gsc, t.siteKey);
+        return g && g.i > 0;
+      });
+      starvedLabel = 'starved earners';
+    }
+    var starved = earners.filter(function (t) { return (model.inbound[t.siteKey] || 0) <= med; });
+    ratios.starved = earners.length ? starved.length / earners.length : 0;
+
+    /* 3. Buried — four or more clicks from the homepage, or unreachable
+       through editorial links at all. */
+    var depths = clickDepth(model);
+    var buried = 0, measured = 0;
+    if (depths) {
+      crawled.forEach(function (t) {
+        var d = depths[t.siteKey];
+        if (d === undefined) return;
+        measured++;
+        if (d === Infinity || d > 3) buried++;
+      });
+    }
+    ratios.buried = measured ? buried / measured : 0;
+
+    /* 4. Anchor repeats — targets whose inbound anchors are dangerously
+       uniform, as a share of targets that have inbound anchors at all. */
+    var withAnchors = crawled.filter(function (t) {
+      return ((model.anchors && model.anchors[t.siteKey]) || []).length > 0;
+    });
+    var risky = anchorRisks(model, crawled, 10000).length;
+    ratios.anchors = withAnchors.length ? Math.min(1, risky / withAnchors.length) : 0;
+
+    /* 5. Split queries — Search Console showing two of your URLs on one
+       query. Without it, fall back to the topic-similarity inference. */
+    if (gsc && ns.gsc) {
+      var splits = ns.gsc.cannibalQueries(gsc, { limit: 10000 }).length;
+      var queried = Object.keys(gsc.pages || {}).length;
+      ratios.splits = queried ? Math.min(1, splits / queried) : 0;
+    } else {
+      var pairs = cannibalization(model, crawled, { limit: 10000 }).length;
+      ratios.splits = Math.min(1, pairs / crawled.length);
+    }
+
+    var score = 0;
+    var parts = DEBT_WEIGHTS.map(function (w) {
+      var r = ratios[w.key] || 0;
+      var points = r * w.weight;
+      score += points;
+      return {
+        key: w.key,
+        label: w.key === 'starved' ? starvedLabel : w.label,
+        ratio: Math.round(r * 100),
+        weight: w.weight,
+        points: Math.round(points * 10) / 10
+      };
+    });
+
+    return {
+      score: Math.round(score),
+      parts: parts,
+      basis: {
+        pages: crawled.length,
+        orphans: orphans.length,
+        buried: buried,
+        medianInbound: med,
+        hasGsc: !!gsc
+      }
+    };
+  }
+
   /**
    * How common a single word is across the crawled site (0..1). Used to
    * refuse single-word anchors like "offered" or "account" that appear on
@@ -672,6 +786,7 @@
 
   ns.intel = {
     linkable: linkable,
+    debtScore: debtScore,
     buildModel: buildModel,
     stemCommonness: stemCommonness,
     pickTarget: pickTarget,

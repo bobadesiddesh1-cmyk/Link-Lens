@@ -363,8 +363,26 @@ analytics. No nonsense.
 
 ---
 
+## Link debt and proof of work (2.6.0)
+
+**Link debt score.** One number per site for how much internal-linking work is
+still owed — 0 is clean, 100 is untouched — from orphans, starved earners,
+buried pages, anchor repetition and split queries. It falls as the work gets
+done, and the panel shows the direction since the last reading.
+
+**Applied / Reject.** Every suggestion card carries both. Rejecting silences
+that source→target pairing for good, so the same wrong idea never comes back.
+Marking one applied is verified against the next crawl: the Site intel tab
+reports how many of the links you said you added are actually live, which turns
+the plan into an implementation tracker. Pages the crawl did not reach are
+reported as unchecked rather than missing.
+
 ## Palette
 
-Deep Ocean + Sunset: teal `#0D9488` → cyan `#06B6D4` gradients with coral `#F97316`
-calls-to-action; highlight green `#22C55E` for matches. Dark-mode aware everywhere
-(popup, panel, card) via `prefers-color-scheme`.
+Matches buildwithsiddesh.com. Deep navy `#0a2566` canvas with electric blue
+`#1c4fd6` (light) and cyan `#4fe3f2` (dark) as the single action colour; Archivo
+for display, DM Sans for body, IBM Plex Mono for anything numeric. Dark is the
+default, light follows the viewer's OS. Every value lives in `shared/theme.js`,
+so all three surfaces — side panel, in-page panel, suggestion card — cannot
+drift apart. Fonts are bundled locally, so no request ever leaves the browser.
+The inline highlight is cyan by default with green available for busy pages.
