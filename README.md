@@ -377,6 +377,26 @@ reports how many of the links you said you added are actually live, which turns
 the plan into an implementation tracker. Pages the crawl did not reach are
 reported as unchecked rather than missing.
 
+## Compare (2.7.0)
+
+Panel → **Compare** tab: add a competitor's domain and Link Lens crawls their
+site the same way it crawls yours, then puts the two structures side by side —
+orphan rate, median inbound links, editorial links per page, click depth, and
+anchor variety. Below that it lists the topics where they out-link you, split
+into two kinds:
+
+- **loose** — you already have the pages but they barely link to each other.
+  This is the gap the tool can fix, so these sort first.
+- **missing** — they have a cluster you do not cover at all.
+
+**Their rules are obeyed.** `robots.txt` is read before anything is fetched:
+disallowed paths are skipped and a published `Crawl-delay` becomes a floor on
+the request spacing. Access to each competitor domain is a separate permission
+you grant when you add them, and removing a competitor deletes their crawl.
+
+This compares **structure only**. Search Console data belongs to the site that
+owns it, so nothing here says anything about how a competitor's pages rank.
+
 ## Palette
 
 Matches buildwithsiddesh.com. Deep navy `#0a2566` canvas with electric blue

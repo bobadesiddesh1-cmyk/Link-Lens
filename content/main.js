@@ -804,6 +804,40 @@
         });
         return true;
 
+      case 'LL_COMPARE_REPORT': {
+        // Structure-only comparison against a rival's crawl. Their
+        // Search Console data is not ours to have, so nothing here
+        // claims anything about how their pages rank.
+        var rivalKey = 'll_crawl:' + msg.rival;
+        chrome.storage.local.get([rivalKey], function (obj) {
+          void chrome.runtime.lastError;
+          var rivalCrawl = obj && obj[rivalKey];
+          if (!rivalCrawl || !rivalCrawl.pages || !Object.keys(rivalCrawl.pages).length) {
+            sendResponse({ ok: false, error: 'No crawl of ' + msg.rival + ' yet.' });
+            return;
+          }
+          ns.storage.getCrawl(ORIGIN).then(function (myCrawl) {
+            var mine = ns.intel.buildModel(myCrawl);
+            if (!mine) {
+              sendResponse({ ok: false, error: 'Crawl your own site first — there is nothing to compare against.' });
+              return;
+            }
+            var theirs = ns.intel.buildModel(rivalCrawl);
+            var report = ns.compare.build(mine, theirs, { limit: 10, gapLimit: 25 });
+            sendResponse({
+              ok: true,
+              rival: msg.rival,
+              report: report,
+              rivalCrawledAt: rivalCrawl.updatedAt || rivalCrawl.startedAt || null,
+              rivalBlocked: rivalCrawl.blocked || 0
+            });
+          }).catch(function (err) {
+            sendResponse({ ok: false, error: String(err && err.message || err) });
+          });
+        });
+        return true;
+      }
+
       case 'LL_INDEX_URLS':
         // The panel needs the sitemap URL list to feed the crawler.
         getIndex(!!msg.force).then(function (index) {

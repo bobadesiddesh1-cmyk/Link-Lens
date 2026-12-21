@@ -17,6 +17,8 @@ var CONTENT_FILES = [
   'shared/intel.js',
   'shared/theme.js',
   'shared/decisions.js',
+  'shared/robots.js',
+  'shared/compare.js',
   'shared/storage.js',
   'shared/csv.js',
   'content/sitemap.js',
@@ -1050,6 +1052,243 @@ function downloadCannibalCsv() {
 }
 
 /* ------------------------------------------------------------------ *
+ * Compare tab — a competitor's internal link structure next to yours
+ * ------------------------------------------------------------------ */
+
+var rivals = [];
+var lastCompare = null;
+
+/** "competitor.com", "https://competitor.com/x" → "https://competitor.com" */
+function normaliseRival(raw) {
+  var text = String(raw || '').trim();
+  if (!text) throw new Error('Enter a competitor domain.');
+
+  // A scheme we cannot crawl is rejected outright. Prefixing https:// in
+  // front of "ftp://x.com" would parse the hostname as "ftp".
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^https?:\/\//i.test(text)) {
+    throw new Error('Only http and https sites can be crawled.');
+  }
+  if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
+
+  var u;
+  try { u = new URL(text); } catch (e) { throw new Error('That is not a valid domain.'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https sites can be crawled.');
+
+  // URL() happily accepts "not a domain!!" once a scheme is glued on, so
+  // the hostname has to be checked for the shape of a real domain.
+  var host = u.hostname;
+  var looksLikeDomain = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(host);
+  var isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === 'localhost';
+  if (!looksLikeDomain && !isIp) throw new Error('"' + raw.trim() + '" is not a valid domain.');
+
+  if (u.origin === origin) throw new Error('That is the site you are on — use the Site intel tab.');
+  return u.origin;
+}
+
+function refreshRivals() {
+  sendToBackground({ type: 'LL_RIVALS_GET', origin: origin }).then(function (res) {
+    rivals = (res && res.rivals) || [];
+    renderRivals();
+  });
+}
+
+function renderRivals() {
+  var box = $('vs-list');
+  box.innerHTML = '';
+  if (!rivals.length) { hide(box); return; }
+  rivals.forEach(function (rival) {
+    var row = document.createElement('div');
+    row.className = 'bl-row';
+
+    var name = document.createElement('span');
+    name.className = 'bl-url';
+    name.textContent = new URL(rival).hostname;
+
+    var view = document.createElement('button');
+    view.className = 'bl-meta';
+    view.style.cssText = 'background:none;border:0;cursor:pointer;color:var(--act);font:inherit';
+    view.textContent = 'Compare';
+    view.addEventListener('click', function () { loadCompare(rival); });
+
+    var drop = document.createElement('button');
+    drop.className = 'bl-status';
+    drop.style.cssText = 'background:none;border:0;cursor:pointer;color:var(--fg3)';
+    drop.textContent = '✕';
+    drop.title = 'Remove and delete its crawl';
+    drop.addEventListener('click', function () { removeRival(rival); });
+
+    row.appendChild(drop); row.appendChild(name); row.appendChild(view);
+    box.appendChild(row);
+  });
+  show(box);
+}
+
+function addRival() {
+  hide($('vs-error'));
+  var rival;
+  try { rival = normaliseRival($('vs-domain').value); }
+  catch (err) { fail($('vs-error'), err.message); return; }
+  if (rivals.indexOf(rival) !== -1) { loadCompare(rival); return; }
+  if (rivals.length >= 10) { fail($('vs-error'), 'Ten competitors is the limit — remove one first.'); return; }
+
+  // Crawling someone else's site needs their host permission, and the
+  // request has to happen here, inside the click.
+  chrome.permissions.request({ origins: [rival + '/*'] }, function (granted) {
+    void chrome.runtime.lastError;
+    if (!granted) {
+      fail($('vs-error'), 'Access to ' + new URL(rival).hostname +
+        ' was not granted, so it cannot be crawled.');
+      return;
+    }
+    rivals = rivals.concat([rival]);
+    sendToBackground({ type: 'LL_RIVALS_SET', origin: origin, rivals: rivals }).then(function () {
+      renderRivals();
+      $('vs-domain').value = '';
+      startRivalCrawl(rival);
+    });
+  });
+}
+
+function removeRival(rival) {
+  rivals = rivals.filter(function (r) { return r !== rival; });
+  sendToBackground({ type: 'LL_RIVALS_SET', origin: origin, rivals: rivals }).then(function () {
+    return sendToBackground({ type: 'LL_RIVAL_CLEAR', rival: rival });
+  }).then(function () {
+    if (lastCompare && lastCompare.rival === rival) { lastCompare = null; hide($('vs-report')); }
+    renderRivals();
+  });
+}
+
+function startRivalCrawl(rival) {
+  hide($('vs-error'));
+  $('vs-progress').innerHTML = '<span class="spin">◌</span> Reading ' +
+    new URL(rival).hostname + '/robots.txt…';
+  show($('vs-progress'));
+  sendToBackground({
+    type: 'LL_CRAWL_START', origin: rival, respectRobots: true,
+    limit: parseInt($('crawl-limit').value, 10) || 500,
+    delayMs: parseInt($('crawl-speed').value, 10) || 1000,
+    fresh: true
+  }).then(function (res) {
+    if (!res || !res.ok) {
+      hide($('vs-progress'));
+      fail($('vs-error'), (res && res.error) || 'Could not start the crawl.');
+    }
+  });
+}
+
+function loadCompare(rival) {
+  hide($('vs-error'));
+  $('vs-progress').innerHTML = '<span class="spin">◌</span> Comparing…';
+  show($('vs-progress'));
+  ensureInjected().then(function () {
+    return sendToTab({ type: 'LL_COMPARE_REPORT', rival: rival });
+  }).then(function (res) {
+    hide($('vs-progress'));
+    if (!res || !res.ok) {
+      fail($('vs-error'), (res && res.error) || 'Could not build the comparison.');
+      hide($('vs-report'));
+      return;
+    }
+    lastCompare = res;
+    renderCompare(res);
+  }).catch(function (err) {
+    hide($('vs-progress'));
+    fail($('vs-error'), friendlyError(err));
+  });
+}
+
+/* Rows of the side-by-side table: [label, key, lowerIsBetter, suffix] */
+var VS_ROWS = [
+  ['Pages crawled', 'pages', false, ''],
+  ['Orphan pages', 'orphanRate', true, '%'],
+  ['Median inbound links', 'medianInbound', false, ''],
+  ['Editorial links per page', 'linksPerPage', false, ''],
+  ['Median click depth', 'medianDepth', true, ''],
+  ['Buried (4+ clicks)', 'buriedRate', true, '%'],
+  ['Anchor variations per target', 'anchorVariety', false, ''],
+  ['Targets with one dominant anchor', 'dominatedRate', true, '%']
+];
+
+function renderCompare(res) {
+  var r = res.report;
+  var host = new URL(res.rival).hostname;
+  var table = $('vs-table');
+  table.innerHTML = '<thead><tr><th></th><th>You</th><th>' + host + '</th></tr></thead>';
+  var body = document.createElement('tbody');
+
+  VS_ROWS.forEach(function (row) {
+    var mine = r.mine[row[1]], theirs = r.theirs[row[1]];
+    if (mine == null && theirs == null) return;
+    var tr = document.createElement('tr');
+    var th = document.createElement('td');
+    th.textContent = row[0];
+    var a = document.createElement('td');
+    var b = document.createElement('td');
+    a.className = 'n'; b.className = 'n';
+    a.textContent = (mine == null ? '—' : mine + row[3]);
+    b.textContent = (theirs == null ? '—' : theirs + row[3]);
+    if (mine != null && theirs != null && mine !== theirs) {
+      var iWin = row[2] ? mine < theirs : mine > theirs;
+      a.classList.add(iWin ? 'win' : 'lose');
+      b.classList.add(iWin ? 'lose' : 'win');
+    }
+    tr.appendChild(th); tr.appendChild(a); tr.appendChild(b);
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+
+  var loose = r.gaps.filter(function (g) { return g.kind === 'loose'; }).length;
+  $('vs-gap-note').innerHTML = loose
+    ? '<strong>' + loose + '</strong> topics where you already have the pages but they barely ' +
+      'link to each other. Those are the ones this tool can fix.'
+    : 'No loose clusters found — the gaps below are topics you do not cover yet.';
+
+  var box = $('vs-gaps');
+  box.innerHTML = '';
+  if (!r.gaps.length) {
+    box.innerHTML = '<div class="bl-row"><span class="bl-url">' +
+      'No structural gaps found against ' + host + '. ✓</span></div>';
+  }
+  r.gaps.forEach(function (g) {
+    var row = document.createElement('div');
+    row.className = 'bl-row';
+    var kind = document.createElement('span');
+    kind.className = 'gap-kind ' + g.kind;
+    kind.textContent = g.kind;
+    var term = document.createElement('span');
+    term.className = 'bl-url';
+    term.textContent = g.label || g.term;
+    term.title = 'topic: ' + g.term;
+    var meta = document.createElement('span');
+    meta.className = 'bl-meta';
+    meta.innerHTML = g.myPages + ' vs ' + g.theirPages + ' pages<i>density ' +
+      g.myDensity + ' vs ' + g.theirDensity + '</i>';
+    row.appendChild(kind); row.appendChild(term); row.appendChild(meta);
+    box.appendChild(row);
+  });
+  show($('vs-report'));
+}
+
+function downloadCompareCsv() {
+  if (!lastCompare) return;
+  var r = lastCompare.report;
+  var host = new URL(lastCompare.rival).hostname;
+  var rows = VS_ROWS.filter(function (row) {
+    return r.mine[row[1]] != null || r.theirs[row[1]] != null;
+  }).map(function (row) {
+    return ['structure', row[0], r.mine[row[1]], r.theirs[row[1]], '', ''];
+  });
+  r.gaps.forEach(function (g) {
+    rows.push(['gap: ' + g.kind, g.term, g.myPages + ' pages', g.theirPages + ' pages',
+      g.myDensity, g.theirDensity]);
+  });
+  ns.csv.download('link-lens-vs-' + host + '.csv',
+    ns.csv.build(['section', 'metric', 'you', host, 'your_density', 'their_density'], rows),
+    document);
+}
+
+/* ------------------------------------------------------------------ *
  * Live messages from the tab (progress streaming)
  * ------------------------------------------------------------------ */
 
@@ -1092,6 +1331,25 @@ chrome.runtime.onMessage.addListener(function (msg) {
     }
   }
 
+  // A rival's crawl reports under ITS origin, not the tab's, so it has
+  // its own branch and its own progress line.
+  if (msg.type === 'LL_CRAWL_PROGRESS' && rivals.indexOf(msg.origin) !== -1) {
+    var vsHost = new URL(msg.origin).hostname;
+    if (msg.status === 'error') {
+      hide($('vs-progress'));
+      fail($('vs-error'), msg.error || ('Could not crawl ' + vsHost + '.'));
+    } else if (msg.status === 'done') {
+      $('vs-progress').textContent = 'Crawled ' + vsHost + ' — ' + (msg.pages || 0) + ' pages.';
+      loadCompare(msg.origin);
+    } else {
+      $('vs-progress').innerHTML = '<span class="spin">◌</span> ' +
+        (msg.note ? msg.note : 'Crawling ' + vsHost + ' — ' + (msg.done || 0) +
+          ' of ' + (msg.total || 0) + ' pages');
+      show($('vs-progress'));
+    }
+    return;
+  }
+
   if (msg.type === 'LL_CRAWL_PROGRESS' && msg.origin === origin) {
     renderCrawlStatus({
       status: msg.status, done: msg.done, failed: msg.failed,
@@ -1107,7 +1365,8 @@ chrome.runtime.onMessage.addListener(function (msg) {
 
 function switchTab(name) {
   if (name === 'intel') refreshCrawlStatus();
-  ['scan', 'bulk', 'kw', 'intel'].forEach(function (t) {
+  if (name === 'vs') refreshRivals();
+  ['scan', 'bulk', 'kw', 'intel', 'vs'].forEach(function (t) {
     var on = t === name;
     $('tab-' + t).classList.toggle('active', on);
     $('tab-' + t).setAttribute('aria-selected', String(on));
@@ -1126,7 +1385,8 @@ function initPanel() {
   chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
     tab = tabs && tabs[0];
     var usable = tab && tab.url && /^https?:/.test(tab.url);
-    var buttons = ['btn-scan', 'btn-rebuild', 'btn-bulk', 'btn-kw', 'btn-kw-here', 'btn-crawl'];
+    var buttons = ['btn-scan', 'btn-rebuild', 'btn-bulk', 'btn-kw', 'btn-kw-here',
+                   'btn-crawl', 'btn-vs-add'];
     if (!usable) {
       // The URL can lag the panel's first paint by a beat — retry once
       // before declaring the tab unusable.
@@ -1182,6 +1442,12 @@ document.addEventListener('DOMContentLoaded', function () {
   $('btn-kw-csv').addEventListener('click', function () { downloadRunCsv('keywords'); });
   $('btn-kw-variants').addEventListener('click', showVariants);
   $('tab-intel').addEventListener('click', function () { switchTab('intel'); });
+  $('tab-vs').addEventListener('click', function () { switchTab('vs'); });
+  $('btn-vs-add').addEventListener('click', addRival);
+  $('btn-vs-csv').addEventListener('click', downloadCompareCsv);
+  $('vs-domain').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') addRival();
+  });
   $('btn-crawl').addEventListener('click', startCrawl);
   $('btn-gsc-connect').addEventListener('click', connectGsc);
   $('btn-gsc-use').addEventListener('click', useGscProperty);

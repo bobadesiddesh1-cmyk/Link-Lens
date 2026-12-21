@@ -142,6 +142,48 @@ replaces inference with evidence: what the page actually ranks for.
   connection the tool behaves exactly as 2.3.0 did, and the new CSV columns are
   simply blank.
 
+## Competitor teardown (2.7.0)
+
+Everything the crawler builds is site-agnostic, so the same machinery
+works on a site the user does not own. What changes is the duty of care.
+
+- **Their robots.txt decides what we fetch.** Crawling your own site is
+  your business; pointing a crawler at a competitor is someone else's
+  bandwidth. The parser follows RFC 9309 closely enough to be a good
+  citizen: most specific User-agent group wins, longest Allow/Disallow
+  match wins with Allow taking ties, `*` and `$` honoured, an empty
+  Disallow means allow-all. Crawl-delay is not in the RFC but is cheap to
+  respect, so it becomes a floor on our spacing — never a reason to speed up.
+- **robots.txt must not be fetched with the page fetcher.** `fetchPage`
+  rejects anything whose content-type is not HTML, so a `text/plain`
+  robots.txt threw every time and the crawl fell back to permissive. The
+  rules looked implemented while being entirely ignored — the worst
+  possible failure for this particular file, and invisible without a test
+  that asserts a blocked path is never fetched.
+- **The worker discovers the competitor's sitemap itself.** For the
+  user's own site a content script does that from the page; on a site we
+  are not on, there is no content script, so `sitemap.js` now also loads
+  in the offscreen document.
+- **Structure only, and it says so.** There is no Search Console data for
+  someone else's site, so the comparison covers orphan rate, link
+  density, click depth and anchor variety, and never implies anything
+  about how their pages rank.
+- **Topics are compared as clusters, not keywords.** A gap is `loose`
+  when you have the pages but they barely link to each other, and
+  `missing` when you do not have them. Loose gaps sort first because they
+  are the ones this tool can actually fix.
+- **Clusters are labelled with a page title, not the term.** The crawler
+  stores stemmed terms, so "savings account rates" is held as
+  "account rat". Showing that reads as a bug, so a cluster takes the
+  title of its best-linked page.
+- **Boilerplate is filtered by share, not idf.** An absolute idf
+  threshold behaves very differently on a 20-page site and a 2,000-page
+  one — it discarded a real 3-page cluster on a small site as "site-wide".
+  A phrase on more than half the pages is boilerplate, and only once the
+  site is big enough for that to mean anything.
+- **Host permission is per competitor**, requested inside the click that
+  adds them, and their crawl is deleted when they are removed.
+
 ## Brand, link debt, proof of work (2.6.0)
 
 - **One token source.** Colour was hard-coded in four files, so a rebrand

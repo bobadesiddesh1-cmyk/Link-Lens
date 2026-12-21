@@ -26,7 +26,8 @@
   var MAX_ANCHORS_PER_TARGET = 8;
   var MAX_ERRORS = 50;
 
-  var state = null;    // live crawl record
+  var state = null;
+  var robots = null;   // rules for the origin being crawled, when third-party    // live crawl record
   var running = false;
   var stopRequested = false;
   var sincePersist = 0;
@@ -275,6 +276,13 @@
     }
 
     var url = state.queue.shift();
+    // Their rules decide what we may fetch. A blocked URL is not a
+    // failure — it is a page we were asked not to look at.
+    if (state.respectRobots && robots && !ns.robots.allows(robots, url)) {
+      state.blocked = (state.blocked || 0) + 1;
+      state.done++;
+      return Promise.resolve().then(step);
+    }
     var started = Date.now();
     var pageKey = tok.siteKey(url);
 
@@ -300,8 +308,46 @@
    * Commands (from the service worker)
    * ------------------------------------------------------------------ */
 
+  /**
+   * Prepare a crawl of a site that is not the user's own: read its
+   * robots.txt, and find its sitemap ourselves. For the user's own site
+   * the content script has already done the discovery from the page, so
+   * neither step runs.
+   */
+  function prepareForeign(msg) {
+    if (!msg.respectRobots) { robots = null; return Promise.resolve(msg); }
+    // NOT fetchPage: that one rejects anything whose content-type is not
+    // HTML, so it would throw on every text/plain robots.txt and leave
+    // us quietly permissive — the worst possible failure for this file.
+    return ns.sitemap.fetchText(msg.origin + '/robots.txt').then(function (text) {
+      robots = ns.robots.parse(text, ns.robots.SELF_UA);
+      return text;
+    }).catch(function () {
+      robots = ns.robots.permissive(); // absent or unreachable: nothing to obey
+      return '';
+    }).then(function () {
+      msg.delayMs = ns.robots.delayMs(robots, msg.delayMs || 1000);
+      if (msg.urls && msg.urls.length) return msg;
+      // No list supplied, so discover it here rather than in the page.
+      return ns.sitemap.discover(msg.origin, function (note) {
+        chrome.runtime.sendMessage({
+          type: 'LL_CRAWL_PROGRESS', origin: msg.origin, status: 'running',
+          done: 0, failed: 0, total: 0, pages: 0, note: note
+        }, function () { void chrome.runtime.lastError; });
+      }).then(function (found) {
+        msg.urls = (found.urls || []).map(function (u) { return u.loc || u; });
+        msg.discovered = { count: msg.urls.length, source: found.source, shallow: !!found.shallow };
+        return msg;
+      }).catch(function (e) {
+        throw new Error('Could not find a sitemap for ' + msg.origin + ' (' +
+          String(e && e.message || e) + '). The comparison needs one.');
+      });
+    });
+  }
+
   function start(msg) {
     stopRequested = false;
+    return prepareForeign(msg).then(function () {
     return load(msg.origin).then(function (existing) {
       var reuse = existing && existing.version === CRAWL_VERSION &&
         !msg.fresh && existing.origin === msg.origin;
@@ -343,9 +389,13 @@
       if (msg.delayMs) state.delayMs = msg.delayMs;
       running = true;
       sincePersist = 0;
+      state.respectRobots = !!msg.respectRobots;
       report({ started: true });
       step();
-      return { ok: true, total: state.total, resumed: !!reuse };
+      return { ok: true, total: state.total, resumed: !!reuse,
+               discovered: msg.discovered || null,
+               crawlDelay: robots && robots.crawlDelay };
+    });
     });
   }
 

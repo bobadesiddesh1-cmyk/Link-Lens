@@ -21,6 +21,7 @@
     <button id="tab-bulk" class="tab" role="tab" aria-selected="false">Bulk audit</button>
     <button id="tab-kw" class="tab" role="tab" aria-selected="false">Keyword</button>
     <button id="tab-intel" class="tab" role="tab" aria-selected="false">Site intel</button>
+    <button id="tab-vs" class="tab" role="tab" aria-selected="false">Compare</button>
   </nav>
 
   <!-- ============ SCAN TAB ============ -->
@@ -231,6 +232,34 @@
       <button id="btn-plan-csv" class="cta small hidden">⬇ Download link plan CSV</button>
       <button id="btn-plan-ahrefs" class="ghost hidden">⬇ Ahrefs "Link opportunities" format</button>
       <div id="plan-error" class="error hidden"></div>
+    </div>
+  </section>
+
+  <!-- ============ COMPARE TAB ============ -->
+  <section id="view-vs" class="view">
+    <p class="hint">Crawl a <strong>competitor's site</strong> and put its internal
+      link structure next to yours. Their robots.txt is read first and obeyed, and
+      the crawl runs at their requested pace. This compares <strong>structure
+      only</strong> — their Search Console data is not yours to have.</p>
+
+    <input id="vs-domain" type="text" class="text-input" spellcheck="false"
+      placeholder="competitor.com">
+    <button id="btn-vs-add" class="cta">＋ Add competitor</button>
+    <div id="vs-error" class="error hidden"></div>
+
+    <div id="vs-list" class="bulk-list hidden"></div>
+    <div id="vs-progress" class="progress hidden"></div>
+
+    <div id="vs-report" class="hidden">
+      <p class="report-head">Structure, side by side</p>
+      <div class="status-card">
+        <table class="vs-table" id="vs-table"></table>
+      </div>
+
+      <p class="report-head">Where they out-link you</p>
+      <p class="hint" id="vs-gap-note"></p>
+      <div id="vs-gaps" class="bulk-list"></div>
+      <button id="btn-vs-csv" class="cta small">⬇ Download comparison CSV</button>
     </div>
   </section>
 

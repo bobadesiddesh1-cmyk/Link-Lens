@@ -427,8 +427,31 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         urls: msg.urls,
         limit: msg.limit,
         delayMs: msg.delayMs,
-        fresh: msg.fresh
+        fresh: msg.fresh,
+        // Crawling a site the user does not own: obey its robots.txt and
+        // let the worker find the sitemap, since no content script of
+        // ours is running there to do it.
+        respectRobots: !!msg.respectRobots
       }).then(sendResponse);
+      return true;
+
+    case 'LL_RIVALS_GET':
+      chrome.storage.local.get('ll_rivals:' + msg.origin).then(function (obj) {
+        sendResponse({ ok: true, rivals: obj['ll_rivals:' + msg.origin] || [] });
+      });
+      return true;
+
+    case 'LL_RIVALS_SET': {
+      var rivalWrite = {};
+      rivalWrite['ll_rivals:' + msg.origin] = (msg.rivals || []).slice(0, 10);
+      chrome.storage.local.set(rivalWrite).then(function () { sendResponse({ ok: true }); });
+      return true;
+    }
+
+    case 'LL_RIVAL_CLEAR':
+      chrome.storage.local.remove(crawlKey(msg.rival)).then(function () {
+        sendResponse({ ok: true });
+      });
       return true;
 
     case 'LL_CRAWL_STOP':
